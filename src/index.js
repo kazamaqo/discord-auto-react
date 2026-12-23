@@ -205,9 +205,49 @@ async function main() {
     }
     console.log("Discord traffic routed through PROXY_URL (PH login route)");
   }
+  // Dec 18 2026 Discord update: tokens die when client identity does not
+  // match the client that created the token. Present a current Chrome web
+  // identity (token must come from desktop Chrome) with a live build number
+  // instead of the library's stale desktop-app identity.
+  let buildNumber = Number(process.env.DISCORD_BUILD_NUMBER || 698700);
+  try {
+    const versionRes = await fetch("https://discord.com/assets/version.stable.json", {
+      signal: AbortSignal.timeout(5000),
+    });
+    if (versionRes.ok) {
+      const versionData = await versionRes.json();
+      const found = JSON.stringify(versionData).match(/\b(6\d{5}|7\d{5})\b/);
+      if (found) buildNumber = Number(found[1]);
+    }
+  } catch { /* keep fallback build number */ }
+  const chromeVersion = process.env.CHROME_VERSION || "160.0.0.0";
+  const userAgent = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVersion} Safari/537.36`;
+  console.log(`Client identity: Chrome ${chromeVersion} web, build ${buildNumber}`);
   const client = new Client({
     checkUpdate: false,
-    ...(proxyAgent ? { ws: { agent: proxyAgent }, rest: { agent: proxyAgent } } : {}),
+    ws: {
+      ...(proxyAgent ? { agent: proxyAgent } : {}),
+      properties: {
+        os: "Windows",
+        browser: "Chrome",
+        device: "",
+        system_locale: "en-US",
+        browser_user_agent: userAgent,
+        browser_version: chromeVersion,
+        os_version: "10",
+        referrer: "",
+        referring_domain: "",
+        referrer_current: "",
+        referring_domain_current: "",
+        release_channel: "stable",
+        client_build_number: buildNumber,
+        client_event_source: null,
+      },
+    },
+    http: {
+      ...(proxyAgent ? { agent: proxyAgent } : {}),
+      headers: { "User-Agent": userAgent },
+    },
   });
   let hasConnectedOnce = false;
   let reconnectAttempts = 0;
