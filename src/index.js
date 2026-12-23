@@ -223,11 +223,11 @@ async function main() {
   // Token source is Kiwi Browser on Android: identity must match that
   // (Android + Chromium), not Windows desktop. Override with USER_AGENT /
   // CHROME_VERSION / CLIENT_OS env vars to match kiwi://version exactly.
-  const chromeVersion = process.env.CHROME_VERSION || "160.0.0.0";
+  const chromeVersion = process.env.CHROME_VERSION || "137.0.7337.0"; // Kiwi Browser 137
   const clientOs = process.env.CLIENT_OS || "Android";
   const userAgent =
     process.env.USER_AGENT ||
-    `Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVersion} Mobile Safari/537.36`;
+    `Mozilla/5.0 (Linux; Android 17; 25078RA3EA) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVersion} Mobile Safari/537.36`;
   console.log(`Client identity: ${clientOs} Chrome ${chromeVersion} (Kiwi), build ${buildNumber}`);
   const client = new Client({
     checkUpdate: false,
@@ -240,7 +240,7 @@ async function main() {
         system_locale: "en-US",
         browser_user_agent: userAgent,
         browser_version: chromeVersion,
-        os_version: process.env.CLIENT_OS_VERSION || "14",
+        os_version: process.env.CLIENT_OS_VERSION || "17",
         referrer: "",
         referring_domain: "",
         referrer_current: "",
