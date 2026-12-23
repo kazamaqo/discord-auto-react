@@ -103,7 +103,7 @@ async function handleCommand(client, message, command) {
       }
       const scopeLabel = command.scope === "server" ? "whole server, all channels" : command.scope === "dm" ? "DMs only" : "everywhere";
       return reply(
-        `Auto-react ON (${scopeLabel}): ${resolved.join("")}${command.super ? " SUPER" : ""} on every message from <@${command.userId}> (${addedCount} new rule(s))`,
+        `alright ✅ Auto-react ON (${scopeLabel}): ${resolved.join("")}${command.super ? " SUPER" : ""} on every message from <@${command.userId}> (${addedCount} new rule(s))`,
       );
     }
     case "remove": {
