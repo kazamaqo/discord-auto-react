@@ -81,7 +81,8 @@ async function handleCommand(client, message, command) {
       const rules = store.list();
       if (rules.length === 0) return reply("Auto-react list is empty. Add one: xar add 🔥 @user");
       const lines = rules.map(
-        (r) => `<@${r.userId}> → ${r.emojis.map((e) => e.emoji + (e.super ? " (super)" : "")).join(" ")}`,
+        (r) =>
+          `<@${r.userId}> → ${r.emojis.map((e) => e.emoji + (e.super ? " (super)" : "") + (e.scope && e.scope !== "all" ? ` [${e.scope}]` : "")).join(" ")}`,
       );
       return reply(["Auto-react list:", ...lines].join("\n"));
     }
@@ -90,23 +91,35 @@ async function handleCommand(client, message, command) {
       return reply(`Cleared ${count} auto-react rule(s).`);
     }
     case "add": {
-      const emoji = resolveEmoji(client, command.emoji);
-      if (!emoji) return reply(`Server emoji ${command.emoji} not found in servers this account is in.`);
-      const added = await store.add(command.userId, emoji, command.super);
-      const label = emoji + (command.super ? " SUPER" : "");
+      const resolved = [];
+      for (const raw of command.emojis) {
+        const emoji = resolveEmoji(client, raw);
+        if (emoji) resolved.push(emoji);
+      }
+      if (resolved.length === 0) return reply("Those server emojis were not found in servers this account is in.");
+      let addedCount = 0;
+      for (const emoji of [...new Set(resolved)]) {
+        if (await store.add(command.userId, emoji, command.super, command.scope)) addedCount += 1;
+      }
+      const scopeLabel = command.scope === "server" ? "whole server, all channels" : command.scope === "dm" ? "DMs only" : "everywhere";
       return reply(
-        added
-          ? `Auto-react ON: ${label} on every message from <@${command.userId}>`
-          : `Already set: ${label} on <@${command.userId}>`,
+        `Auto-react ON (${scopeLabel}): ${resolved.join("")}${command.super ? " SUPER" : ""} on every message from <@${command.userId}> (${addedCount} new rule(s))`,
       );
     }
     case "remove": {
-      const emoji = command.emoji ? resolveEmoji(client, command.emoji) ?? command.emoji : null;
-      const removed = await store.remove(command.userId, emoji, command.super);
+      let removed = false;
+      if (command.emojis?.length) {
+        for (const raw of command.emojis) {
+          const emoji = resolveEmoji(client, raw) ?? raw;
+          if (await store.remove(command.userId, emoji, command.super)) removed = true;
+        }
+      } else {
+        removed = await store.remove(command.userId, null, null);
+      }
       return reply(
         removed
-          ? command.emoji
-            ? `Removed ${command.emoji} from <@${command.userId}>`
+          ? command.emojis?.length
+            ? `Removed ${command.emojis.join("")} from <@${command.userId}>`
             : `Auto-react OFF for <@${command.userId}>`
           : `No auto-react rule found for <@${command.userId}>`,
       );
@@ -211,7 +224,9 @@ async function main() {
       return;
     }
 
-    const rules = store.rulesFor(message.author?.id);
+    const rules = store
+      .rulesFor(message.author?.id)
+      .filter((rule) => rule.scope === "all" || (rule.scope === "server" ? Boolean(message.guild) : !message.guild));
     if (rules.length === 0) return;
 
     if (REACT_DELAY_MS > 0) await sleep(REACT_DELAY_MS);

@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 
 // Auto-react rules: Map<userId, Map<key, {emoji, super}>>
 // Persistence: Postgres when DATABASE_URL is set (Railway), else ./data.json.
-const keyOf = (emoji, isSuper) => `${emoji}|${isSuper ? "super" : "normal"}`;
+const keyOf = (emoji, isSuper, scope = "all") => `${emoji}|${isSuper ? "super" : "normal"}|${scope}`;
 
 export class RuleStore {
   constructor() {
@@ -21,16 +21,19 @@ export class RuleStore {
           : { rejectUnauthorized: false },
       });
       await this.pool.query(
-        "CREATE TABLE IF NOT EXISTS auto_react_rules (user_id TEXT NOT NULL, emoji TEXT NOT NULL, is_super BOOLEAN NOT NULL DEFAULT FALSE, PRIMARY KEY (user_id, emoji, is_super))",
+        "CREATE TABLE IF NOT EXISTS auto_react_rules (user_id TEXT NOT NULL, emoji TEXT NOT NULL, is_super BOOLEAN NOT NULL DEFAULT FALSE, scope TEXT NOT NULL DEFAULT 'all', PRIMARY KEY (user_id, emoji, is_super, scope))",
       );
       await this.pool.query(
         "ALTER TABLE auto_react_rules ADD COLUMN IF NOT EXISTS is_super BOOLEAN NOT NULL DEFAULT FALSE",
       );
       await this.pool.query(
+        "ALTER TABLE auto_react_rules ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'all'",
+      );
+      await this.pool.query(
         "CREATE TABLE IF NOT EXISTS auto_react_log (id BIGSERIAL PRIMARY KEY, user_id TEXT, username TEXT, emoji TEXT, is_super BOOLEAN, message_id TEXT, channel_id TEXT, guild_id TEXT, status TEXT, error TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())",
       );
-      const { rows } = await this.pool.query("SELECT user_id, emoji, is_super FROM auto_react_rules");
-      for (const row of rows) this.#addLocal(row.user_id, row.emoji, row.is_super);
+      const { rows } = await this.pool.query("SELECT user_id, emoji, is_super, scope FROM auto_react_rules");
+      for (const row of rows) this.#addLocal(row.user_id, row.emoji, row.is_super, row.scope || "all");
       console.log(`Loaded ${rows.length} auto-react rule(s) from database`);
       return;
     }
@@ -40,7 +43,7 @@ export class RuleStore {
       for (const [userId, entries] of Object.entries(data)) {
         for (const entry of entries) {
           if (typeof entry === "string") this.#addLocal(userId, entry, false);
-          else this.#addLocal(userId, entry.emoji, entry.super);
+          else this.#addLocal(userId, entry.emoji, entry.super, entry.scope || "all");
         }
       }
       console.log(`Loaded auto-react rules from ${this.file}`);
@@ -49,9 +52,9 @@ export class RuleStore {
     }
   }
 
-  #addLocal(userId, emoji, isSuper = false) {
+  #addLocal(userId, emoji, isSuper = false, scope = "all") {
     if (!this.rules.has(userId)) this.rules.set(userId, new Map());
-    this.rules.get(userId).set(keyOf(emoji, isSuper), { emoji, super: Boolean(isSuper) });
+    this.rules.get(userId).set(keyOf(emoji, isSuper, scope), { emoji, super: Boolean(isSuper), scope });
   }
 
   async #saveFile() {
@@ -71,13 +74,13 @@ export class RuleStore {
     }));
   }
 
-  async add(userId, emoji, isSuper = false) {
-    const existed = this.rules.get(userId)?.has(keyOf(emoji, isSuper)) ?? false;
-    this.#addLocal(userId, emoji, isSuper);
+  async add(userId, emoji, isSuper = false, scope = "all") {
+    const existed = this.rules.get(userId)?.has(keyOf(emoji, isSuper, scope)) ?? false;
+    this.#addLocal(userId, emoji, isSuper, scope);
     if (this.pool) {
       await this.pool.query(
-        "INSERT INTO auto_react_rules (user_id, emoji, is_super) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
-        [userId, emoji, Boolean(isSuper)],
+        "INSERT INTO auto_react_rules (user_id, emoji, is_super, scope) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
+        [userId, emoji, Boolean(isSuper), scope],
       );
     } else {
       await this.#saveFile();

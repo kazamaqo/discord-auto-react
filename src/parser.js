@@ -29,6 +29,13 @@ export function isEmojiToken(token) {
   return /\p{Extended_Pictographic}/u.test(token) && !/[A-Za-z0-9]/.test(token.replace(/️/g, ""));
 }
 
+// Split a run of emojis like 😇🥹💔🐵 into individual emojis (grapheme-aware).
+export function splitEmojis(token) {
+  if (CUSTOM_EMOJI_RE.test(token) || /^:\w{2,32}:$/.test(token)) return [token];
+  const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  return [...segmenter.segment(token)].map((part) => part.segment).filter((part) => isEmojiToken(part));
+}
+
 export function parseCommand(content) {
   if (typeof content !== "string") return null;
   const trimmed = content.trim();
@@ -44,25 +51,30 @@ export function parseCommand(content) {
   if (action === "add" || action === "remove" || action === "del" || action === "delete") {
     let rest = parts.slice(1);
     let isSuper = false;
-    if (rest.length && /^(super|burst)$/i.test(rest[rest.length - 1])) {
-      isSuper = true;
-      rest = rest.slice(0, -1);
-    }
-    // Accept both orders: xar add (emoji) @user [super]  |  xar add @user (emoji) [super]
-    let emoji = null;
+    let scope = "all"; // all = every channel + DMs, server = guild channels only, dm = DMs only
+    const joined = rest.join(" ").toLowerCase();
+    if (/\b(whole\s*(sv|server)|all\s*channels|everywhere)\b/.test(joined)) scope = "server";
+    if (/\bdm(\s*only)?\b/.test(joined)) scope = "dm";
+    rest = rest.filter(
+      (token) => !/^(super|burst|whole|sv|server|all|channels|everywhere|dm|only)$/i.test(token),
+    );
+    if (/\b(super|burst)\b/.test(joined)) isSuper = true;
+    // Accept both orders and many emojis at once:
+    // xar add @user 😇🥹💔 super whole sv
+    const emojis = [];
     let userId = null;
     for (const token of rest) {
       if (!userId && parseUserRef(token)) userId = parseUserRef(token);
-      else if (!emoji && isEmojiToken(token)) emoji = token;
+      else if (isEmojiToken(token)) emojis.push(...splitEmojis(token));
     }
     if (action === "add") {
-      if (!emoji || !userId) {
-        return { action: "error", message: "Usage: xar add @user (emoji) [super] — example: xar add @jin 🔥 super" };
+      if (emojis.length === 0 || !userId) {
+        return { action: "error", message: "Usage: xar add @user (emojis) [super] [whole sv] — example: xar add @jin 😇🥹💔 super whole sv" };
       }
-      return { action: "add", emoji, userId, super: isSuper };
+      return { action: "add", emojis, emoji: emojis[0], userId, super: isSuper, scope };
     }
-    if (!userId) return { action: "error", message: "Usage: xar remove @user [(emoji)] [super]" };
-    return { action: "remove", userId, emoji, super: emoji ? isSuper : null };
+    if (!userId) return { action: "error", message: "Usage: xar remove @user [(emojis)] [super]" };
+    return { action: "remove", userId, emojis, emoji: emojis[0] ?? null, super: emojis.length ? isSuper : null, scope };
   }
 
   return { action: "error", message: "Unknown command. Try: xar help" };
@@ -73,6 +85,8 @@ export const HELP_TEXT = [
   "xar add @user 🔥 — react 🔥 to every message from that user",
   "xar add @user 🔥 super — SUPER react (Nitro) instead",
   "Server emojis work too: xar add @user <:emoji:123> super",
+  "Many emojis at once: xar add @user 😇🥹💔🐵 super",
+  "Whole server, all channels: xar add @user 🔥 whole sv (default: everywhere incl. DMs; add 'dm' for DMs only)",
   "xar remove @user — stop reacting to that user",
   "xar remove @user 🔥 — remove only that emoji for that user",
   "xar list — show auto-react list",

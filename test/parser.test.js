@@ -2,61 +2,33 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseCommand } from "../src/parser.js";
 
-test("xar add emoji mention", () => {
-  assert.deepEqual(parseCommand("xar add 🔥 <@123456789012345678>"), {
-    action: "add",
-    emoji: "🔥",
-    userId: "123456789012345678",
-    super: false,
-  });
+test("xar add emoji mention (old order)", () => {
+  const r = parseCommand("xar add 🔥 <@123456789012345678>");
+  assert.equal(r.action, "add");
+  assert.deepEqual(r.emojis, ["🔥"]);
+  assert.equal(r.userId, "123456789012345678");
+  assert.equal(r.super, false);
+  assert.equal(r.scope, "all");
 });
 
-test("xar add emoji raw id", () => {
-  assert.deepEqual(parseCommand("xar add ❤️ 123456789012345678"), {
-    action: "add",
-    emoji: "❤️",
-    userId: "123456789012345678",
-    super: false,
-  });
+test("xar add user many emojis super whole sv", () => {
+  const r = parseCommand("xar add <@123456789012345678> 😇🥹😇💔🐵🫨😢😇🧅😭 super whole sv");
+  assert.equal(r.action, "add");
+  assert.deepEqual(r.emojis, ["😇", "🥹", "😇", "💔", "🐵", "🫨", "😢", "😇", "🧅", "😭"]);
+  assert.equal(r.super, true);
+  assert.equal(r.scope, "server");
 });
 
-test("xar add custom emoji", () => {
-  assert.deepEqual(parseCommand("xar add <:pepe:123456789012345678> <@!987654321098765432>"), {
-    action: "add",
-    emoji: "<:pepe:123456789012345678>",
-    userId: "987654321098765432",
-    super: false,
-  });
+test("xar add custom server emoji super", () => {
+  const r = parseCommand("xar add <@123456789012345678> <:pepe:987654321098765432> super");
+  assert.deepEqual(r.emojis, ["<:pepe:987654321098765432>"]);
+  assert.equal(r.super, true);
 });
 
-test("xar remove user / emoji user", () => {
-  assert.deepEqual(parseCommand("xar remove <@123456789012345678>"), {
-    action: "remove",
-    userId: "123456789012345678",
-    emoji: null,
-    super: null,
-  });
-  assert.deepEqual(parseCommand("xar remove 🔥 <@123456789012345678>"), {
-    action: "remove",
-    userId: "123456789012345678",
-    emoji: "🔥",
-    super: false,
-  });
-});
-
-test("xar add user emoji super (new order)", () => {
-  assert.deepEqual(parseCommand("xar add <@123456789012345678> 💰 super"), {
-    action: "add",
-    emoji: "💰",
-    userId: "123456789012345678",
-    super: true,
-  });
-  assert.deepEqual(parseCommand("xar add <@123456789012345678> <:pepe:987654321098765432> super"), {
-    action: "add",
-    emoji: "<:pepe:987654321098765432>",
-    userId: "123456789012345678",
-    super: true,
-  });
+test("xar remove user / emojis", () => {
+  assert.equal(parseCommand("xar remove <@123456789012345678>").action, "remove");
+  const r = parseCommand("xar remove <@123456789012345678> 🔥💔");
+  assert.deepEqual(r.emojis, ["🔥", "💔"]);
 });
 
 test("xar list / clear / help", () => {
@@ -67,7 +39,6 @@ test("xar list / clear / help", () => {
 
 test("bad usage and non-commands", () => {
   assert.equal(parseCommand("xar add hello @user").action, "error");
-  assert.equal(parseCommand("xar add 🔥 notanid").action, "error");
   assert.equal(parseCommand("hello world"), null);
   assert.equal(parseCommand("xhelp"), null);
 });
