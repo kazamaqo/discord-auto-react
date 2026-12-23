@@ -263,7 +263,7 @@ async function main() {
     reconnectAttempts = 0;
     status = { ...status, connected: true, username: client.user?.username ?? null, lastError: null };
     console.log(`Logged in as ${status.username}; auto-react rules: ${store.list().length}; commands only from @${COMMAND_USERNAME}`);
-    client.user?.setPresence({ status: "online" }).catch(() => {});
+    try { client.user?.setPresence({ status: "online" }); } catch { /* presence optional */ }
   });
 
   client.on("messageCreate", async (message) => {
