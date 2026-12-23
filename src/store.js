@@ -26,6 +26,9 @@ export class RuleStore {
       await this.pool.query(
         "ALTER TABLE auto_react_rules ADD COLUMN IF NOT EXISTS is_super BOOLEAN NOT NULL DEFAULT FALSE",
       );
+      await this.pool.query(
+        "CREATE TABLE IF NOT EXISTS auto_react_log (id BIGSERIAL PRIMARY KEY, user_id TEXT, username TEXT, emoji TEXT, is_super BOOLEAN, message_id TEXT, channel_id TEXT, guild_id TEXT, status TEXT, error TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())",
+      );
       const { rows } = await this.pool.query("SELECT user_id, emoji, is_super FROM auto_react_rules");
       for (const row of rows) this.#addLocal(row.user_id, row.emoji, row.is_super);
       console.log(`Loaded ${rows.length} auto-react rule(s) from database`);
@@ -114,6 +117,21 @@ export class RuleStore {
       await this.#saveFile();
     }
     return true;
+  }
+
+  async logReaction(entry) {
+    console.log(
+      `REACT ${entry.status} user=${entry.username} (${entry.userId}) emoji=${entry.emoji}${entry.super ? " SUPER" : ""} msg=${entry.messageId}${entry.error ? " error=" + entry.error : ""}`,
+    );
+    if (!this.pool) return;
+    try {
+      await this.pool.query(
+        "INSERT INTO auto_react_log (user_id, username, emoji, is_super, message_id, channel_id, guild_id, status, error) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+        [entry.userId, entry.username, entry.emoji, Boolean(entry.super), entry.messageId, entry.channelId, entry.guildId, entry.status, entry.error || null],
+      );
+    } catch (err) {
+      console.warn("Could not save reaction log:", err.message);
+    }
   }
 
   async clear() {

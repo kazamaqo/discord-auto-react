@@ -4,7 +4,7 @@ import { parseCommand, HELP_TEXT } from "./parser.js";
 import { RuleStore } from "./store.js";
 
 const PORT = Number(process.env.PORT || 8080);
-const REACT_DELAY_MS = Number(process.env.REACT_DELAY_MS || 1200);
+const REACT_DELAY_MS = Number(process.env.REACT_DELAY_MS || 0); // instant by default
 // Only this Discord username may control auto-react rules (the owner's main account).
 const COMMAND_USERNAME = (process.env.COMMAND_USERNAME || "p4xg").trim().toLowerCase();
 const COMMAND_USER_ID = (process.env.COMMAND_USER_ID || "").trim();
@@ -114,6 +114,54 @@ async function handleCommand(client, message, command) {
   }
 }
 
+// Concurrency gate so 100+ targets reacting at once do not burst Discord
+// into rate limits or drop reactions. Excess work queues, never drops.
+const MAX_CONCURRENT = Number(process.env.MAX_CONCURRENT_REACTS || 20);
+let activeReacts = 0;
+const reactQueue = [];
+function runQueued(task) {
+  return new Promise((resolve) => {
+    const run = async () => {
+      activeReacts += 1;
+      try { resolve(await task()); }
+      finally {
+        activeReacts -= 1;
+        const next = reactQueue.shift();
+        if (next) next();
+      }
+    };
+    if (activeReacts < MAX_CONCURRENT) run();
+    else reactQueue.push(run);
+  });
+}
+
+async function reactWithRetry(message, rule) {
+  let lastError = null;
+  for (let attempt = 1; attempt <= 4; attempt += 1) {
+    try {
+      await message.react(rule.emoji, rule.super);
+      return { ok: true };
+    } catch (err) {
+      lastError = err;
+      const retryAfter = err.retryAfter ?? err.rawError?.retry_after;
+      const isRateLimit = err.status === 429 || err.code === 429 || retryAfter;
+      if (isRateLimit && attempt < 4) {
+        await sleep(Math.min(10_000, (Number(retryAfter) || 1) * 1000 + 250));
+        continue;
+      }
+      break;
+    }
+  }
+  if (rule.super) {
+    // No burst credits / Nitro issue: fall back to a normal reaction once.
+    try {
+      await message.react(rule.emoji, false);
+      return { ok: true, fellBack: true };
+    } catch { /* report original error below */ }
+  }
+  return { ok: false, error: lastError?.message || "unknown error" };
+}
+
 async function main() {
   await store.init();
 
@@ -166,20 +214,27 @@ async function main() {
     const rules = store.rulesFor(message.author?.id);
     if (rules.length === 0) return;
 
-    await sleep(REACT_DELAY_MS + Math.floor(Math.random() * 800));
-    for (const rule of rules) {
-      try {
-        await message.react(rule.emoji, rule.super);
-        console.log(`Reacted ${rule.emoji}${rule.super ? " SUPER" : ""} to ${message.author.username}`);
-      } catch (err) {
-        console.warn(`React failed (${rule.emoji} super=${rule.super} on message ${message.id}):`, err.message);
-        if (rule.super) {
-          // No burst credits / Nitro issue: fall back to a normal reaction.
-          await message.react(rule.emoji, false).catch(() => {});
-        }
-      }
-      await sleep(400);
-    }
+    if (REACT_DELAY_MS > 0) await sleep(REACT_DELAY_MS);
+    // All emojis for this message fire in parallel through the queue:
+    // instant, and safe when 100 people are being reacted to at once.
+    await Promise.all(
+      rules.map((rule) =>
+        runQueued(async () => {
+          const result = await reactWithRetry(message, rule);
+          await store.logReaction({
+            userId: message.author.id,
+            username: message.author.username,
+            emoji: rule.emoji,
+            super: rule.super,
+            messageId: message.id,
+            channelId: message.channel?.id ?? null,
+            guildId: message.guild?.id ?? null,
+            status: result.ok ? (result.fellBack ? "ok-fallback-normal" : "ok") : "failed",
+            error: result.error || null,
+          });
+        }),
+      ),
+    );
   });
 
   const onDrop = (label) => async () => {
