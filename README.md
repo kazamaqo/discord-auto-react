@@ -2,7 +2,7 @@
 
 Tiny auto-react service. One Discord account, one job: react to chosen users.
 
-## Commands (type as the account itself, prefix `xar`, no space needed after x)
+## Commands (type from the owner main account `@p4xg`, prefix `xar`)
 
 - `xar add 🔥 @user` — react 🔥 to every message from that user
 - `xar remove @user` — stop reacting to that user
@@ -26,6 +26,8 @@ Recommended:
 Optional:
 
 - `REACT_DELAY_MS` — base delay before reacting (default `1200`)
+- `COMMAND_USERNAME` — only this username may use `xar` commands (default `p4xg`)
+- `COMMAND_USER_ID` — optional, stronger check: only this user ID may use commands
 
 Do not set `PORT`; Railway provides it. Health check: `GET /healthz`.
 

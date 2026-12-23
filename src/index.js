@@ -5,6 +5,9 @@ import { RuleStore } from "./store.js";
 
 const PORT = Number(process.env.PORT || 8080);
 const REACT_DELAY_MS = Number(process.env.REACT_DELAY_MS || 1200);
+// Only this Discord username may control auto-react rules (the owner's main account).
+const COMMAND_USERNAME = (process.env.COMMAND_USERNAME || "p4xg").trim().toLowerCase();
+const COMMAND_USER_ID = (process.env.COMMAND_USER_ID || "").trim();
 
 function normalizeToken(raw) {
   let token = (raw || "").trim();
@@ -123,12 +126,16 @@ async function main() {
     hasConnectedOnce = true;
     reconnectAttempts = 0;
     status = { ...status, connected: true, username: client.user?.username ?? null, lastError: null };
-    console.log(`Logged in as ${status.username}; auto-react rules: ${store.list().length}`);
+    console.log(`Logged in as ${status.username}; auto-react rules: ${store.list().length}; commands only from @${COMMAND_USERNAME}`);
   });
 
   client.on("messageCreate", async (message) => {
-    // Commands: only from the account itself.
-    if (message.author?.id === client.user?.id) {
+    // Commands: only from the bot account itself or the owner's main account.
+    const isCommander =
+      message.author?.id === client.user?.id ||
+      (COMMAND_USER_ID && message.author?.id === COMMAND_USER_ID) ||
+      message.author?.username?.toLowerCase() === COMMAND_USERNAME;
+    if (isCommander) {
       const command = parseCommand(message.content);
       if (command) {
         // Delete the command message quietly, then reply with confirmation.
