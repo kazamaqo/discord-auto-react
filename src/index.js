@@ -189,7 +189,26 @@ async function main() {
   // datacenter IP before gateway login appears to get tokens revoked.
   // Go straight to gateway login, like a normal client.
 
-  const client = new Client({ checkUpdate: false });
+  // Optional PH login route: set PROXY_URL in Railway to a Philippines
+  // residential proxy (http://user:pass@host:port or socks5://...) and all
+  // Discord gateway + REST traffic exits from that PH IP, like logging in
+  // from home. Without it, login comes from the Railway region (Singapore).
+  let proxyAgent;
+  if (process.env.PROXY_URL) {
+    const url = process.env.PROXY_URL.trim();
+    if (url.startsWith("socks")) {
+      const { SocksProxyAgent } = await import("socks-proxy-agent");
+      proxyAgent = new SocksProxyAgent(url);
+    } else {
+      const { HttpsProxyAgent } = await import("https-proxy-agent");
+      proxyAgent = new HttpsProxyAgent(url);
+    }
+    console.log("Discord traffic routed through PROXY_URL (PH login route)");
+  }
+  const client = new Client({
+    checkUpdate: false,
+    ...(proxyAgent ? { ws: { agent: proxyAgent }, rest: { agent: proxyAgent } } : {}),
+  });
   let hasConnectedOnce = false;
   let reconnectAttempts = 0;
 

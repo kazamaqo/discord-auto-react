@@ -28,6 +28,7 @@ Optional:
 - `REACT_DELAY_MS` — base delay before reacting (default `1200`)
 - `COMMAND_USERNAME` — only this username may use `xar` commands (default `p4xg`)
 - `COMMAND_USER_ID` — optional, stronger check: only this user ID may use commands
+- `PROXY_URL` — optional Philippines residential proxy (`http://user:pass@host:port` or `socks5://...`); Discord login then exits from a PH IP. Without it, login comes from the Railway region — deploy in Singapore (Southeast Asia), closest to PH.
 
 Do not set `PORT`; Railway provides it. Health check: `GET /healthz`.
 
