@@ -185,12 +185,9 @@ async function main() {
     return; // health server stays up so Railway does not crash-loop
   }
 
-  const validationError = await validateToken(token);
-  if (validationError) {
-    status.lastError = validationError;
-    console.error("Token validation failed; staying offline:", validationError);
-    return;
-  }
+  // NOTE: no REST pre-validation call. An extra /users/@me request from a
+  // datacenter IP before gateway login appears to get tokens revoked.
+  // Go straight to gateway login, like a normal client.
 
   const client = new Client({ checkUpdate: false });
   let hasConnectedOnce = false;
@@ -201,6 +198,7 @@ async function main() {
     reconnectAttempts = 0;
     status = { ...status, connected: true, username: client.user?.username ?? null, lastError: null };
     console.log(`Logged in as ${status.username}; auto-react rules: ${store.list().length}; commands only from @${COMMAND_USERNAME}`);
+    client.user?.setPresence({ status: "online" }).catch(() => {});
   });
 
   client.on("messageCreate", async (message) => {
