@@ -24,6 +24,7 @@ export function parseUserRef(token) {
 export function isEmojiToken(token) {
   if (!token) return false;
   if (CUSTOM_EMOJI_RE.test(token)) return true;
+  if (/^:\w{2,32}:$/.test(token)) return true; // :server_emoji_name: resolved at runtime
   // Unicode emoji (including ZWJ sequences / variation selectors), not plain text.
   return /\p{Extended_Pictographic}/u.test(token) && !/[A-Za-z0-9]/.test(token.replace(/️/g, ""));
 }
@@ -40,34 +41,28 @@ export function parseCommand(content) {
   if (action === "list") return { action: "list" };
   if (action === "clear") return { action: "clear" };
 
-  if (action === "add") {
-    const [, emoji, userToken] = parts;
-    const userId = parseUserRef(userToken);
-    if (!emoji || !isEmojiToken(emoji)) {
-      return { action: "error", message: "Usage: xar add (emoji) @user — example: xar add 🔥 @user" };
+  if (action === "add" || action === "remove" || action === "del" || action === "delete") {
+    let rest = parts.slice(1);
+    let isSuper = false;
+    if (rest.length && /^(super|burst)$/i.test(rest[rest.length - 1])) {
+      isSuper = true;
+      rest = rest.slice(0, -1);
     }
-    if (!userId) {
-      return { action: "error", message: "Mention the user or paste their user ID. Example: xar add 🔥 @user" };
+    // Accept both orders: xar add (emoji) @user [super]  |  xar add @user (emoji) [super]
+    let emoji = null;
+    let userId = null;
+    for (const token of rest) {
+      if (!userId && parseUserRef(token)) userId = parseUserRef(token);
+      else if (!emoji && isEmojiToken(token)) emoji = token;
     }
-    return { action: "add", emoji, userId };
-  }
-
-  if (action === "remove" || action === "del" || action === "delete") {
-    const rest = parts.slice(1);
-    if (rest.length === 1) {
-      const userId = parseUserRef(rest[0]);
-      if (!userId) return { action: "error", message: "Usage: xar remove @user" };
-      return { action: "remove", userId, emoji: null };
-    }
-    if (rest.length >= 2) {
-      const [emoji, userToken] = rest;
-      const userId = parseUserRef(userToken);
-      if (!isEmojiToken(emoji) || !userId) {
-        return { action: "error", message: "Usage: xar remove (emoji) @user" };
+    if (action === "add") {
+      if (!emoji || !userId) {
+        return { action: "error", message: "Usage: xar add @user (emoji) [super] — example: xar add @jin 🔥 super" };
       }
-      return { action: "remove", userId, emoji };
+      return { action: "add", emoji, userId, super: isSuper };
     }
-    return { action: "error", message: "Usage: xar remove @user" };
+    if (!userId) return { action: "error", message: "Usage: xar remove @user [(emoji)] [super]" };
+    return { action: "remove", userId, emoji, super: emoji ? isSuper : null };
   }
 
   return { action: "error", message: "Unknown command. Try: xar help" };
@@ -75,9 +70,11 @@ export function parseCommand(content) {
 
 export const HELP_TEXT = [
   "Auto-react commands:",
-  "xar add 🔥 @user — react 🔥 to every message from that user",
+  "xar add @user 🔥 — react 🔥 to every message from that user",
+  "xar add @user 🔥 super — SUPER react (Nitro) instead",
+  "Server emojis work too: xar add @user <:emoji:123> super",
   "xar remove @user — stop reacting to that user",
-  "xar remove 🔥 @user — remove only that emoji for that user",
+  "xar remove @user 🔥 — remove only that emoji for that user",
   "xar list — show auto-react list",
   "xar clear — clear the whole list",
 ].join("\n");

@@ -56,7 +56,14 @@ server.listen(PORT, () => console.log(`Health server listening on port ${PORT}`)
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function handleCommand(message, command) {
+function resolveEmoji(client, emoji) {
+  const nameMatch = emoji.match(/^:(\w{2,32}):$/);
+  if (!nameMatch) return emoji;
+  const found = client.emojis.cache.find((e) => e.name === nameMatch[1]);
+  return found ? `<${found.animated ? "a" : ""}:${found.name}:${found.id}>` : null;
+}
+
+async function handleCommand(client, message, command) {
   const reply = async (text) => {
     try {
       await message.channel.send(text);
@@ -73,7 +80,9 @@ async function handleCommand(message, command) {
     case "list": {
       const rules = store.list();
       if (rules.length === 0) return reply("Auto-react list is empty. Add one: xar add 🔥 @user");
-      const lines = rules.map((r) => `<@${r.userId}> → ${r.emojis.join(" ")}`);
+      const lines = rules.map(
+        (r) => `<@${r.userId}> → ${r.emojis.map((e) => e.emoji + (e.super ? " (super)" : "")).join(" ")}`,
+      );
       return reply(["Auto-react list:", ...lines].join("\n"));
     }
     case "clear": {
@@ -81,15 +90,19 @@ async function handleCommand(message, command) {
       return reply(`Cleared ${count} auto-react rule(s).`);
     }
     case "add": {
-      const added = await store.add(command.userId, command.emoji);
+      const emoji = resolveEmoji(client, command.emoji);
+      if (!emoji) return reply(`Server emoji ${command.emoji} not found in servers this account is in.`);
+      const added = await store.add(command.userId, emoji, command.super);
+      const label = emoji + (command.super ? " SUPER" : "");
       return reply(
         added
-          ? `Auto-react ON: ${command.emoji} on every message from <@${command.userId}>`
-          : `Already set: ${command.emoji} on <@${command.userId}>`,
+          ? `Auto-react ON: ${label} on every message from <@${command.userId}>`
+          : `Already set: ${label} on <@${command.userId}>`,
       );
     }
     case "remove": {
-      const removed = await store.remove(command.userId, command.emoji);
+      const emoji = command.emoji ? resolveEmoji(client, command.emoji) ?? command.emoji : null;
+      const removed = await store.remove(command.userId, emoji, command.super);
       return reply(
         removed
           ? command.emoji
@@ -130,6 +143,11 @@ async function main() {
   });
 
   client.on("messageCreate", async (message) => {
+    if (/^xar(\s|$)/i.test(message.content || "")) {
+      console.log(
+        `xar command seen from username=${message.author?.username} id=${message.author?.id} guild=${message.guild?.name ?? "DM"} content=${JSON.stringify(message.content)}`,
+      );
+    }
     // Commands: only from the bot account itself or the owner's main account.
     const isCommander =
       message.author?.id === client.user?.id ||
@@ -140,20 +158,25 @@ async function main() {
       if (command) {
         // Delete the command message quietly, then reply with confirmation.
         message.delete().catch(() => {});
-        await handleCommand(message, command);
+        await handleCommand(client, message, command);
       }
       return;
     }
 
-    const emojis = store.emojisFor(message.author?.id);
-    if (emojis.length === 0) return;
+    const rules = store.rulesFor(message.author?.id);
+    if (rules.length === 0) return;
 
     await sleep(REACT_DELAY_MS + Math.floor(Math.random() * 800));
-    for (const emoji of emojis) {
+    for (const rule of rules) {
       try {
-        await message.react(emoji);
+        await message.react(rule.emoji, rule.super);
+        console.log(`Reacted ${rule.emoji}${rule.super ? " SUPER" : ""} to ${message.author.username}`);
       } catch (err) {
-        console.warn(`React failed (${emoji} on message ${message.id}):`, err.message);
+        console.warn(`React failed (${rule.emoji} super=${rule.super} on message ${message.id}):`, err.message);
+        if (rule.super) {
+          // No burst credits / Nitro issue: fall back to a normal reaction.
+          await message.react(rule.emoji, false).catch(() => {});
+        }
       }
       await sleep(400);
     }
