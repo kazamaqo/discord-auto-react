@@ -64,7 +64,12 @@ export function parseCommand(content) {
     const emojis = [];
     let userId = null;
     for (const token of rest) {
-      if (!userId && parseUserRef(token)) userId = parseUserRef(token);
+      // Mention and emojis may be glued together: @jin😇🥹💔
+      const glued = token.match(/<@!?(\d{15,22})>(.*)/);
+      if (glued) {
+        if (!userId) userId = glued[1];
+        if (glued[2] && isEmojiToken(glued[2])) emojis.push(...splitEmojis(glued[2]));
+      } else if (!userId && parseUserRef(token)) userId = parseUserRef(token);
       else if (isEmojiToken(token)) emojis.push(...splitEmojis(token));
     }
     if (action === "add") {
