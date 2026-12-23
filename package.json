@@ -1,0 +1,16 @@
+{
+  "name": "discord-auto-react",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "24.x" },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test",
+    "check": "node --check src/index.js && node --check src/parser.js && node --check src/store.js"
+  },
+  "dependencies": {
+    "discord.js-selfbot-v13": "3.7.1",
+    "pg": "^8.13.0"
+  }
+}
